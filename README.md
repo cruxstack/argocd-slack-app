@@ -107,6 +107,11 @@ and per-cluster settings. Other environment variables:
 
 ## Slack app
 
+The function takes requests from an API Gateway REST API (payload format 1.0)
+or HTTP API (2.0). A REST API's own `execute-api` endpoint keeps the stage in
+its URLs, such as `https://abc123.execute-api.us-east-1.amazonaws.com/default`;
+a custom domain or an HTTP API's `$default` stage has none.
+
 Turn on the installer (`"setup": {"enabled": true}`) for the first deploy and
 open `https://<api-endpoint>/setup`. The page offers two ways to create the app:
 

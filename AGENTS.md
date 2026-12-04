@@ -2,7 +2,7 @@
 
 ## Architecture Overview
 - **Deployment**: AWS Lambda (`provided.al2023`), deployed with terraform-aws-argocd-slack-app
-- **Inputs**: Argo CD Applications, pods and events read through the EKS API; Slack interactivity, slash commands and events through an API Gateway HTTP API
+- **Inputs**: Argo CD Applications, pods and events read through the EKS API; Slack interactivity, slash commands and events through an API Gateway REST API (payload format 1.0) or HTTP API (2.0)
 - **State**: DynamoDB, one item per app per cluster plus cluster meta, mutes, a poll lease and once-only markers
 - **Entry points**:
   - `cmd/lambda/main.go` - loads config and SSM secrets, wires DynamoDB, Slack, EKS access and async self-invocation
@@ -16,6 +16,7 @@
     - `poller.go`, `send.go`, `baseline.go` - list and watch per cluster, Slack sync, baseline summary
     - `render.go` - Block Kit payloads and views
     - `handler.go`, `mute.go`, `digest.go` - API Gateway routes, jobs, mutes, digest and App Home
+    - `restapi.go` - converts REST API (payload format 1.0) requests to the HTTP API (2.0) events the routes take, and responses back
     - `slack.go`, `store.go` - Slack Web API client and signature checks; DynamoDB store
     - `setup.go`, `manifest.go` - web installer (`/setup`, OAuth install and callback) and the generated app manifest
   - `internal/kube/` - minimal read-only Kubernetes client with EKS tokens
