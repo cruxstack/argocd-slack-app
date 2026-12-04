@@ -70,7 +70,13 @@ func (a *App) baseURL(req events.APIGatewayV2HTTPRequest) string {
 	if a.Cfg.Setup.BaseURL != "" {
 		return strings.TrimRight(a.Cfg.Setup.BaseURL, "/")
 	}
-	return "https://" + req.RequestContext.DomainName
+	base := "https://" + req.RequestContext.DomainName
+	// a REST API's own endpoint keeps the stage in its URLs; custom domains
+	// and an HTTP API's $default stage don't
+	if st := req.RequestContext.Stage; st != "" && st != "$default" && strings.Contains(req.RequestContext.DomainName, ".execute-api.") {
+		base += "/" + st
+	}
+	return base
 }
 
 func randomToken() string {
