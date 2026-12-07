@@ -27,19 +27,22 @@ type Job struct {
 	Demo    *DemoState `json:"demo,omitempty"`
 }
 
-// Handle is the Lambda entry point: API Gateway requests, scheduler inputs
-// and async jobs all arrive here.
+// Handle is the Lambda entry point: API Gateway requests (REST API payload
+// format 1.0 or HTTP API 2.0), scheduler inputs and async jobs all arrive here.
 func (a *App) Handle(ctx context.Context, raw json.RawMessage, requestID string) (any, error) {
 	if !a.Cfg.Rich() {
 		a.richOff.Store(true)
 	}
 	var probe struct {
-		Job            string          `json:"job"`
+		HTTPMethod     string          `json:"httpMethod"`
 		RawPath        string          `json:"rawPath"`
 		RequestContext json.RawMessage `json:"requestContext"`
 	}
 	_ = json.Unmarshal(raw, &probe)
-	if probe.RawPath != "" && probe.RequestContext != nil {
+	switch {
+	case probe.HTTPMethod != "" && probe.RawPath == "":
+		return a.restRaw(ctx, raw), nil
+	case probe.RawPath != "" && probe.RequestContext != nil:
 		return a.httpRaw(ctx, raw), nil
 	}
 	var job Job

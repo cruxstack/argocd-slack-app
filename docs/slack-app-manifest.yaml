@@ -1,4 +1,5 @@
-# Replace REPLACE with the API Gateway host after the first deploy.
+# Replace REPLACE with the API's host after the first deploy: its custom domain,
+# or a REST API's own endpoint with its stage (abc123.execute-api.us-east-1.amazonaws.com/default).
 _metadata:
   major_version: 2
   minor_version: 1
