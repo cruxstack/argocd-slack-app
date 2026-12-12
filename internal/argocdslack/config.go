@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ type Config struct {
 	WatchSeconds    int               `json:"watch_seconds"`
 	RichBlocks      *bool             `json:"rich_blocks"`
 	PreviewPrefix   string            `json:"preview_prefix"`
+	CompactApps     []string          `json:"compact_apps"`
 	Grace           Grace             `json:"grace"`
 	Owners          map[string]string `json:"owners"`
 	Annotations     Annotations       `json:"annotations"`
@@ -96,6 +98,7 @@ type Cluster struct {
 	Links        []Link            `json:"links"`
 	Vars         map[string]string `json:"vars"`
 	Destinations []Destination     `json:"destinations"`
+	DeployIcon   string            `json:"deploy_icon"`
 
 	dest string // the destination an app runs on, set by ForDest
 }
@@ -103,15 +106,16 @@ type Cluster struct {
 // Destination is a cluster the Argo CD deploys to besides its own. Apps sent
 // there are shown under its label or name, and their pods are read from it.
 type Destination struct {
-	Name     string            `json:"name"`
-	Label    string            `json:"label"`
-	Server   string            `json:"server"`
-	Cluster  string            `json:"cluster"`
-	Region   string            `json:"region"`
-	RoleARN  string            `json:"role_arn"`
-	Env      string            `json:"env"`
-	LogLines *bool             `json:"log_lines"`
-	Vars     map[string]string `json:"vars"`
+	Name       string            `json:"name"`
+	Label      string            `json:"label"`
+	Server     string            `json:"server"`
+	Cluster    string            `json:"cluster"`
+	Region     string            `json:"region"`
+	RoleARN    string            `json:"role_arn"`
+	Env        string            `json:"env"`
+	LogLines   *bool             `json:"log_lines"`
+	Vars       map[string]string `json:"vars"`
+	DeployIcon string            `json:"deploy_icon"`
 }
 
 // Duration reads "5m" style JSON strings, plus d (days) and w (weeks).
@@ -217,6 +221,16 @@ func LoadConfig(raw string) (Config, error) {
 		}
 		seen[name] = true
 	}
+	for _, pat := range c.CompactApps {
+		if _, err := path.Match(pat, ""); err != nil {
+			problems = append(problems, fmt.Sprintf("compact_apps: bad pattern %q", pat))
+		}
+	}
+	iconURL := func(name, u string) {
+		if u != "" && !strings.HasPrefix(u, "https://") {
+			problems = append(problems, fmt.Sprintf("%q: deploy_icon must be an https URL", name))
+		}
+	}
 	for i := range c.Clusters {
 		cl := &c.Clusters[i]
 		named(cl.Name, fmt.Sprintf("clusters[%d]", i))
@@ -232,9 +246,11 @@ func LoadConfig(raw string) (Config, error) {
 		if cl.Region == "" {
 			cl.Region = "us-east-1"
 		}
+		iconURL(cl.Name, cl.DeployIcon)
 		for j := range cl.Destinations {
 			d := &cl.Destinations[j]
 			named(d.Name, fmt.Sprintf("cluster %q destinations[%d]", cl.Name, j))
+			iconURL(d.Name, d.DeployIcon)
 			if d.Region == "" {
 				d.Region = cl.Region
 			}
@@ -264,6 +280,9 @@ func DefaultIconBaseURL(ref string) string {
 
 // IconURL is the address of a status icon, or "" when icons are off.
 func (c Config) IconURL(name string) string {
+	if strings.HasPrefix(name, "https://") {
+		return name
+	}
 	if c.IconBaseURL == "" || c.IconBaseURL == "none" {
 		return ""
 	}
@@ -343,6 +362,9 @@ func (cl Cluster) ForDest(name string) Cluster {
 		if d.LogLines != nil {
 			out.LogLines = *d.LogLines
 		}
+		if d.DeployIcon != "" {
+			out.DeployIcon = d.DeployIcon
+		}
 		if len(d.Vars) > 0 {
 			out.Vars = map[string]string{}
 			for k, v := range cl.Vars {
@@ -396,6 +418,16 @@ func (c Config) ChannelFor(cl Cluster) string {
 // IsPreview marks preview environments.
 func (c Config) IsPreview(app string) bool {
 	return c.PreviewPrefix != "" && strings.HasPrefix(app, c.PreviewPrefix)
+}
+
+// IsCompact reports whether the app's deploys post as one line while they go well.
+func (c Config) IsCompact(app string) bool {
+	for _, pat := range c.CompactApps {
+		if ok, _ := path.Match(pat, app); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // AppURL links the app in this cluster's Argo CD.

@@ -250,7 +250,7 @@ func statusMessage(v View, h heading, icon, mention string, children []Block, ac
 			"child_blocks":    children,
 		}
 		if u := v.Cfg.IconURL(icon); u != "" {
-			c["icon"] = Block{"type": "image", "image_url": u, "alt_text": iconAlt[icon]}
+			c["icon"] = Block{"type": "image", "image_url": u, "alt_text": orDefault(iconAlt[icon], "deploying")}
 		}
 		return Payload{Text: text, Blocks: []Block{c}, Metadata: meta}
 	}
@@ -259,6 +259,16 @@ func statusMessage(v View, h heading, icon, mention string, children []Block, ac
 		head["accessory"] = accessory
 	}
 	return Payload{Text: text, Blocks: append([]Block{head}, children...), Metadata: meta}
+}
+
+// compactMessage is a status in one small line: the icon and the heading.
+func compactMessage(v View, h heading, icon string, meta *Metadata) Payload {
+	var els []Block
+	if u := v.Cfg.IconURL(icon); u != "" {
+		els = append(els, Block{"type": "image", "image_url": u, "alt_text": orDefault(iconAlt[icon], "deploying")})
+	}
+	els = append(els, Block{"type": "mrkdwn", "text": h.mrkdwn()})
+	return Payload{Text: h.plain(), Blocks: []Block{{"type": "context", "elements": els}}, Metadata: meta}
 }
 
 var iconAlt = map[string]string{iconOK: "healthy", iconFail: "failing", iconWarn: "needs attention", iconRun: "in progress", iconMuted: "muted"}
@@ -298,6 +308,14 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	if v.Mute != nil && trouble {
 		icon = iconMuted
 	}
+	meta := &Metadata{EventType: "argocd_deploy", EventPayload: map[string]any{"id": d.ID, "cluster": cl.Name, "app": v.App, "state": string(d.State)}}
+	going := icon == iconOK || icon == iconRun
+	if going && cl.DeployIcon != "" {
+		icon = cl.DeployIcon
+	}
+	if v.Cfg.IsCompact(v.App) && (going || d.State == DeploySuperseded) {
+		return compactMessage(v, h, icon, meta)
+	}
 	kind := KindDeploys
 	if trouble {
 		kind = KindFailed
@@ -329,8 +347,7 @@ func RenderDeploy(v View, d *Deploy) Payload {
 		children = append(children, actions(button("Mute…", "mute_open", value(cl.Where(), v.App, KindFailed), "")))
 	}
 	children = append(children, contextBlock(linkText(v, d.RunURL)))
-	return statusMessage(v, h, icon, d.Mention, children, moreMenu(v, kind),
-		&Metadata{EventType: "argocd_deploy", EventPayload: map[string]any{"id": d.ID, "cluster": cl.Name, "app": v.App, "state": string(d.State)}})
+	return statusMessage(v, h, icon, d.Mention, children, moreMenu(v, kind), meta)
 }
 
 func (r *Reason) healthWord() string {
