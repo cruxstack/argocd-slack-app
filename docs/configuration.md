@@ -133,6 +133,7 @@ limited to 4 KB in total, so a larger config belongs in the parameter.
 | Field          | Default     | Meaning                                                                  |
 | -------------- | ----------- | ------------------------------------------------------------------------ |
 | `name`         | required    | Short name shown on messages and used in mutes, such as `prod-use1`.     |
+| `label`        | `""`        | Shown on messages instead of `name`, such as `prod in use1`.             |
 | `cluster`      | required    | EKS cluster name.                                                        |
 | `env`          | `""`        | Environment, such as `dev` or `prod`; mutes can target it.               |
 | `region`       | `us-east-1` | The cluster's AWS region.                                                |
@@ -183,6 +184,7 @@ through the Argo CD's own cluster, which names it for apps deployed there.
 | Field       | Default       | Meaning                                                           |
 | ----------- | ------------- | ----------------------------------------------------------------- |
 | `name`      | required      | Shown on messages and used in mutes; unique among clusters too.   |
+| `label`     | `""`          | Shown on messages instead of `name`, such as `tao in use1-prod`.  |
 | `server`    | `""`          | API server URL as the Applications give it.                       |
 | `cluster`   | `""`          | EKS cluster name; empty reads through the Argo CD's own cluster.  |
 | `region`    | the cluster's | The destination's AWS region.                                     |

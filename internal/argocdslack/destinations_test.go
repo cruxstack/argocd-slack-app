@@ -23,12 +23,12 @@ func hubConfig(t *testing.T) Config {
 		"owners": {"api": "S123"},
 		"links": [{"text": "Logs", "url": "https://grafana.example.com/explore?cluster={telemetry_cluster}&region={region}"}],
 		"clusters": [{
-			"name": "argocd-t1", "env": "tools", "region": "us-east-2", "cluster": "tools-cluster",
+			"name": "argocd-t1", "label": "t1 hub", "env": "tools", "region": "us-east-2", "cluster": "tools-cluster",
 			"role_arn": "arn:aws:iam::111122223333:role/reader", "namespace": "argocd-t1",
 			"argocd_url": "https://argocd.example.com", "enabled": true, "vars": {"telemetry_cluster": "tools"},
 			"destinations": [
 				{"name": "tools", "server": "https://kubernetes.default.svc"},
-				{"name": "tao-prod-use1", "server": "` + taoServer + `/", "cluster": "tao-prod", "region": "us-east-1",
+				{"name": "tao-prod-use1", "label": "tao in use1-prod", "server": "` + taoServer + `/", "cluster": "tao-prod", "region": "us-east-1",
 				 "role_arn": "arn:aws:iam::444455556666:role/reader", "env": "prod", "log_lines": true, "vars": {"telemetry_cluster": "common-tao"}},
 				{"name": "zen-prod-use2", "server": "` + zenServer + `", "cluster": "zen-prod", "role_arn": "arn:aws:iam::444455556666:role/reader", "env": "prod"}
 			]
@@ -55,6 +55,9 @@ func TestDestinationConfig(t *testing.T) {
 	}
 	if cl.Vars["telemetry_cluster"] != "tools" {
 		t.Fatal("ForDest must not change the cluster's own vars")
+	}
+	if tao.Shown() != "tao in use1-prod" || cl.Shown() != "t1 hub" || cl.ForDest("tools").Shown() != "tools" {
+		t.Fatalf("labels: %q %q %q", tao.Shown(), cl.Shown(), cl.ForDest("tools").Shown())
 	}
 
 	if zen := cl.ForDest("zen-prod-use2"); zen.Region != "us-east-2" || zen.Cluster != "zen-prod" {
@@ -169,7 +172,7 @@ func TestPollReadsDestinationCluster(t *testing.T) {
 	h.cl.set(t, fixture(t, "app-web-healthy.json"), setDest(taoServer))
 	h.poll(time.Minute)
 	top = h.slack.topLevel()
-	if len(top) != 2 || top[1].Text != "web deployed to tao-prod-use1" {
+	if len(top) != 2 || top[1].Text != "web deployed to tao in use1-prod" {
 		t.Fatalf("want web's deploy on tao-prod-use1, got %+v", top)
 	}
 	if b := mustJSON(top[1]); !strings.Contains(b, "cluster=common-tao") || !strings.Contains(b, "region=us-east-1") {
@@ -224,7 +227,7 @@ func TestMuteOnDestination(t *testing.T) {
 
 	// Mute buttons carry the destination, so the form offers it.
 	form := mustJSON(RenderMuteModal(cfg, MuteContext{Cluster: "tao-prod-use1", App: "api"}))
-	for _, want := range []string{"app@api@tao-prod-use1", "cluster@tao-prod-use1", "env@prod"} {
+	for _, want := range []string{"app@api@tao-prod-use1", "cluster@tao-prod-use1", "env@prod", "api on tao in use1-prod", "All of tao in use1-prod"} {
 		if !strings.Contains(form, want) {
 			t.Errorf("mute form lacks %s: %s", want, form)
 		}

@@ -272,24 +272,24 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	icon := iconRun
 	switch d.State {
 	case DeploySyncing:
-		h.Rest = "is syncing to " + cl.Where()
+		h.Rest = "is syncing to " + cl.Shown()
 		if d.Attempts > 1 {
 			h.Rest += fmt.Sprintf(", attempt %d", d.Attempts)
 		}
 	case DeployRolling:
-		h.Rest = "is rolling out on " + cl.Where()
+		h.Rest = "is rolling out on " + cl.Shown()
 	case DeployStalled:
-		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Where(), short(v.Now.Sub(d.StartedAt))), iconWarn
+		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Shown(), short(v.Now.Sub(d.StartedAt))), iconWarn
 	case DeployHealthy:
-		h.Rest, icon = "deployed to "+cl.Where(), iconOK
+		h.Rest, icon = "deployed to "+cl.Shown(), iconOK
 	case DeployFailed:
-		h.Rest, icon = "failed to deploy to "+cl.Where(), iconFail
+		h.Rest, icon = "failed to deploy to "+cl.Shown(), iconFail
 	case DeployUnhealthy:
-		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Where()), iconFail
+		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Shown()), iconFail
 	case DeployRecovered:
-		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Where(), short(d.FinishedAt.Sub(d.StartedAt))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Shown(), short(d.FinishedAt.Sub(d.StartedAt))), iconOK
 	case DeploySuperseded:
-		h.Rest, icon = "deploy to "+cl.Where()+" was replaced by a newer sync", iconMuted
+		h.Rest, icon = "deploy to "+cl.Shown()+" was replaced by a newer sync", iconMuted
 		if h.Version == "" {
 			h.Lead += "'s"
 		}
@@ -626,9 +626,9 @@ func RenderIncident(v View, inc *Incident) Payload {
 	icon := iconFail
 	switch inc.State {
 	case IncidentResolved:
-		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Where(), short(inc.Downtime(v.Now))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Shown(), short(inc.Downtime(v.Now))), iconOK
 	case IncidentClosed:
-		h.Rest, icon = "was removed from Argo CD on "+cl.Where(), iconMuted
+		h.Rest, icon = "was removed from Argo CD on "+cl.Shown(), iconMuted
 	default:
 		word := "degraded"
 		switch inc.Health {
@@ -637,7 +637,7 @@ func RenderIncident(v View, inc *Incident) Payload {
 		case "Unknown":
 			word, icon = "in an unknown state", iconWarn
 		}
-		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Where())
+		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Shown())
 		if v.Mute != nil {
 			icon = iconMuted
 		}
@@ -693,7 +693,7 @@ func RenderBaseline(cfg Config, cl Cluster, total int, rows []BaselineRow, rich 
 		}
 	}
 	apps := fmt.Sprintf("%d app%s", total, plural(total))
-	h := heading{Rest: fmt.Sprintf("Now watching %s · ", cl.Name)}
+	h := heading{Rest: fmt.Sprintf("Now watching %s · ", cl.Shown())}
 	icon := iconWarn
 	switch {
 	case len(rows) == 0:
@@ -766,10 +766,10 @@ func RenderUnreachable(v View, since time.Time, cause string) Payload {
 	cl := v.Cluster
 	children := []Block{
 		section(fmt.Sprintf("Notifications for %s have been paused since %s. They resume on their own once the cluster can be read again.",
-			escape(cl.Name), slackTime(since, "{date_short_pretty} {time}"))),
+			escape(cl.Shown()), slackTime(since, "{date_short_pretty} {time}"))),
 		codeBlock(Redact(cause)),
 	}
-	return statusMessage(v, heading{Rest: "Can't read Argo CD on " + cl.Name}, iconWarn, "", children, nil,
+	return statusMessage(v, heading{Rest: "Can't read Argo CD on " + cl.Shown()}, iconWarn, "", children, nil,
 		&Metadata{EventType: "argocd_cluster", EventPayload: map[string]any{"cluster": cl.Name, "state": "unreachable"}})
 }
 
@@ -897,19 +897,19 @@ func RenderMuteModal(cfg Config, mc MuteContext) map[string]any {
 	var scopes []opt
 	cl, haveCluster := cfg.ClusterByName(mc.Cluster)
 	if mc.App != "" && haveCluster {
-		scopes = append(scopes, opt{mc.App + " on " + cl.Where(), "app@" + mc.App + "@" + cl.Where()})
+		scopes = append(scopes, opt{mc.App + " on " + cl.Shown(), "app@" + mc.App + "@" + cl.Where()})
 	}
 	if mc.App != "" {
 		scopes = append(scopes, opt{mc.App + " everywhere", "app@" + mc.App + "@"})
 	}
 	if haveCluster {
-		scopes = append(scopes, opt{"All of " + cl.Where(), "cluster@" + cl.Where()})
+		scopes = append(scopes, opt{"All of " + cl.Shown(), "cluster@" + cl.Where()})
 		scopes = append(scopes, opt{"All of " + cl.Env, "env@" + cl.Env})
 	}
 	if len(scopes) == 0 {
 		for _, c := range cfg.Clusters {
 			for _, pl := range c.Places() {
-				scopes = append(scopes, opt{"All of " + pl.Where(), "cluster@" + pl.Where()})
+				scopes = append(scopes, opt{"All of " + pl.Shown(), "cluster@" + pl.Where()})
 			}
 		}
 	}

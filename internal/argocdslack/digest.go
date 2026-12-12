@@ -78,7 +78,7 @@ func (a *App) Digest(ctx context.Context) error {
 				it = &item{row: DigestRow{App: rec.App, Reason: reason, URL: cl.AppURL(rec.App)}}
 				byChannel[ch][k] = it
 			}
-			it.clusters = append(it.clusters, pl.Where())
+			it.clusters = append(it.clusters, pl.Shown())
 			if age > it.age {
 				it.age = age
 			}
@@ -159,7 +159,7 @@ func (a *App) Home(ctx context.Context, user string) error {
 	}
 	var clusters []HomeCluster
 	for _, cl := range a.Cfg.Clusters {
-		hc := HomeCluster{Name: cl.Name, Enabled: cl.Enabled}
+		hc := HomeCluster{Name: cl.Shown(), Enabled: cl.Enabled}
 		if cl.Enabled {
 			recs, meta, err := a.Store.LoadCluster(ctx, cl.Name)
 			if err != nil {

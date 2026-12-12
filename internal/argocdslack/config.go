@@ -83,6 +83,7 @@ type Link struct {
 // Cluster is one Argo CD instance the app watches.
 type Cluster struct {
 	Name         string            `json:"name"`
+	Label        string            `json:"label"`
 	Env          string            `json:"env"`
 	Region       string            `json:"region"`
 	Cluster      string            `json:"cluster"`
@@ -100,9 +101,10 @@ type Cluster struct {
 }
 
 // Destination is a cluster the Argo CD deploys to besides its own. Apps sent
-// there are shown under its name, and their pods are read from it.
+// there are shown under its label or name, and their pods are read from it.
 type Destination struct {
 	Name     string            `json:"name"`
+	Label    string            `json:"label"`
 	Server   string            `json:"server"`
 	Cluster  string            `json:"cluster"`
 	Region   string            `json:"region"`
@@ -314,11 +316,14 @@ func (cl Cluster) Where() string {
 	return cl.Name
 }
 
+// Shown is how messages name the cluster an app runs on: Where, or its label.
+func (cl Cluster) Shown() string { return orDefault(cl.Label, cl.Where()) }
+
 // Is reports whether name is the cluster or the destination it stands for.
 func (cl Cluster) Is(name string) bool { return name == cl.Name || name == cl.Where() }
 
 // ForDest is the cluster as seen from one of its destinations: shown under
-// the destination's name, with its environment, region, vars and log setting,
+// the destination's name and label, with its environment, region, vars and log setting,
 // and connected to its EKS cluster when it has one. Name stays the cluster's,
 // since records and Slack actions are keyed by it. Unknown names return the
 // cluster unchanged.
@@ -328,7 +333,7 @@ func (cl Cluster) ForDest(name string) Cluster {
 			continue
 		}
 		out := cl
-		out.dest = d.Name
+		out.dest, out.Label = d.Name, d.Label
 		if d.Env != "" {
 			out.Env = d.Env
 		}
