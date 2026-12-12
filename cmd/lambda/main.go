@@ -30,6 +30,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// configParameter names the env var holding the config parameter's ARN or name.
+const configParameter = "ARGOCD_SLACK_CONFIG_PARAMETER"
+
 func main() {
 	level := slog.LevelInfo
 	if strings.EqualFold(os.Getenv("LOG_LEVEL"), "debug") {
@@ -38,7 +41,23 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})).With("version", version)
 
 	ctx := context.Background()
-	cfg, err := argocdslack.LoadConfig(os.Getenv("ARGOCD_SLACK_CONFIG"))
+	awsCfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		log.Error("failed to load aws config", "error", err)
+		os.Exit(1)
+	}
+	sec := &secrets{ssm: ssm.NewFromConfig(awsCfg), log: log, kmsKey: os.Getenv("SSM_KMS_KEY_ID")}
+
+	// the config outgrows Lambda's 4 KB of environment, so it can live in a
+	// parameter instead
+	raw := os.Getenv("ARGOCD_SLACK_CONFIG")
+	if raw == "" && os.Getenv(configParameter) != "" {
+		if raw = sec.Get(ctx, configParameter); raw == "" {
+			log.Error("failed to read config parameter", "parameter", os.Getenv(configParameter))
+			os.Exit(1)
+		}
+	}
+	cfg, err := argocdslack.LoadConfig(raw)
 	if err != nil {
 		log.Error("failed to load config", "error", err)
 		os.Exit(1)
@@ -47,13 +66,7 @@ func main() {
 	if strings.HasPrefix(version, "v") && cfg.IconBaseURL == argocdslack.DefaultIconBaseURL("main") {
 		cfg.IconBaseURL = argocdslack.DefaultIconBaseURL(version)
 	}
-	awsCfg, err := config.LoadDefaultConfig(ctx)
-	if err != nil {
-		log.Error("failed to load aws config", "error", err)
-		os.Exit(1)
-	}
 
-	sec := &secrets{ssm: ssm.NewFromConfig(awsCfg), log: log, kmsKey: os.Getenv("SSM_KMS_KEY_ID")}
 	slackClient := &argocdslack.SlackClient{DryRun: cfg.DryRun, Log: log}
 	lam := awslambda.NewFromConfig(awsCfg)
 	self := os.Getenv("AWS_LAMBDA_FUNCTION_NAME")

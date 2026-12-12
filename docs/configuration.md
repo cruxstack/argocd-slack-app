@@ -1,28 +1,30 @@
 # Configuration
 
-`ARGOCD_SLACK_CONFIG` is one JSON object. Every field is optional except
+`ARGOCD_SLACK_CONFIG`, or the SSM parameter `ARGOCD_SLACK_CONFIG_PARAMETER`
+names, is one JSON object. Every field is optional except
 `clusters`, and each enabled cluster needs a channel (its own or the default).
 Invalid config stops the function at startup with every problem listed.
 
 ## Top level
 
-| Field              | Default                | Meaning                                                                                                                          |
-| ------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `channel`          | `""`                   | Default Slack channel ID for clusters without their own.                                                                         |
-| `channel_override` | `""`                   | Send every cluster to this channel, for example while testing.                                                                   |
-| `dry_run`          | `false`                | Log every Slack call instead of making it.                                                                                       |
-| `timezone`         | `UTC`                  | Zone for the digest's date. Message times use Slack date tokens, so each reader sees their own.                                  |
-| `watch_seconds`    | `55`                   | How long each run watches before the next one starts (1–58).                                                                     |
-| `rich_blocks`      | `true`                 | Frame statuses in `container` blocks and the digest in a `data_table`. The app also falls back on its own if Slack refuses them. |
-| `icon_base_url`    | this release on GitHub | Where Slack loads the status icons (`ok.png`, `fail.png`, `warn.png`, `run.png`, `muted.png`); `none` turns them off.            |
-| `preview_prefix`   | `preview-`             | Apps with this prefix are flagged as cleanup candidates in the digest.                                                           |
-| `owners`           | `{}`                   | App name to a Slack user group ID (`S…`) or user ID (`U…`), mentioned on `prod` incidents and failed deploys.                    |
-| `annotations`      | all `""`               | Application annotation names for deploy metadata; see below.                                                                     |
-| `scm`              | GitHub                 | Link templates; see below.                                                                                                       |
-| `links`            | `[]`                   | Links on every message; see below.                                                                                               |
-| `grace`            | see below              | Timing rules.                                                                                                                    |
-| `clusters`         | required               | The Argo CD instances to watch.                                                                                                  |
-| `setup`            | off                    | The web installer; see below.                                                                                                    |
+| Field              | Default                | Meaning                                                                                                                               |
+| ------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `channel`          | `""`                   | Default Slack channel ID for clusters without their own.                                                                              |
+| `channel_override` | `""`                   | Send every cluster to this channel, for example while testing.                                                                        |
+| `dry_run`          | `false`                | Log every Slack call instead of making it.                                                                                            |
+| `timezone`         | `UTC`                  | Zone for the digest's date. Message times use Slack date tokens, so each reader sees their own.                                       |
+| `watch_seconds`    | `55`                   | How long each run watches before the next one starts (1–58).                                                                          |
+| `rich_blocks`      | `true`                 | Frame statuses in `container` blocks and the digest in a `data_table`. The app also falls back on its own if Slack refuses them.      |
+| `icon_base_url`    | this release on GitHub | Where Slack loads the status icons (`ok.png`, `fail.png`, `warn.png`, `run.png`, `muted.png`); `none` turns them off.                 |
+| `preview_prefix`   | `preview-`             | Apps with this prefix are flagged as cleanup candidates in the digest.                                                                |
+| `compact_apps`     | `[]`                   | App name patterns, such as `preview-*`, whose deploys post as one small line while they go well; trouble still gets the full message. |
+| `owners`           | `{}`                   | App name to a Slack user group ID (`S…`) or user ID (`U…`), mentioned on `prod` incidents and failed deploys.                         |
+| `annotations`      | all `""`               | Application annotation names for deploy metadata; see below.                                                                          |
+| `scm`              | GitHub                 | Link templates; see below.                                                                                                            |
+| `links`            | `[]`                   | Links on every message; see below.                                                                                                    |
+| `grace`            | see below              | Timing rules.                                                                                                                         |
+| `clusters`         | required               | The Argo CD instances to watch.                                                                                                       |
+| `setup`            | off                    | The web installer; see below.                                                                                                         |
 
 ## Timing rules (`grace`)
 
@@ -125,28 +127,78 @@ one of `app`, `namespace` (the destination namespace), `cluster`, `env`,
 ```
 
 Prefer global links with per-cluster `vars`: Lambda environment variables are
-limited to 4 KB in total.
+limited to 4 KB in total, so a larger config belongs in the parameter.
 
 ## Clusters
 
-| Field        | Default     | Meaning                                                                  |
-| ------------ | ----------- | ------------------------------------------------------------------------ |
-| `name`       | required    | Short name shown on messages and used in mutes, such as `prod-use1`.     |
-| `cluster`    | required    | EKS cluster name.                                                        |
-| `env`        | `""`        | Environment, such as `dev` or `prod`; mutes can target it.               |
-| `region`     | `us-east-1` | The cluster's AWS region.                                                |
-| `role_arn`   | `""`        | Role to assume for the cluster; empty uses the function's own role.      |
-| `namespace`  | `argocd`    | Namespace of the Argo CD Applications.                                   |
-| `argocd_url` | `""`        | Argo CD web URL, for the Argo CD link.                                   |
-| `channel`    | `""`        | Slack channel ID; falls back to the top-level `channel`.                 |
-| `enabled`    | `false`     | Watch this cluster.                                                      |
-| `log_lines`  | `false`     | Show one redacted error line from a crashed container. Needs `pods/log`. |
-| `links`      | `[]`        | Extra links for this cluster.                                            |
-| `vars`       | `{}`        | Values for link templates.                                               |
+| Field          | Default     | Meaning                                                                                         |
+| -------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| `name`         | required    | Short name shown on messages and used in mutes, such as `prod-use1`.                            |
+| `label`        | `""`        | Shown on messages instead of `name`, such as `prod in use1`.                                    |
+| `cluster`      | required    | EKS cluster name.                                                                               |
+| `env`          | `""`        | Environment, such as `dev` or `prod`; mutes can target it.                                      |
+| `region`       | `us-east-1` | The cluster's AWS region.                                                                       |
+| `role_arn`     | `""`        | Role to assume for the cluster; empty uses the function's own role.                             |
+| `namespace`    | `argocd`    | Namespace of the Argo CD Applications.                                                          |
+| `argocd_url`   | `""`        | Argo CD web URL, for the Argo CD link.                                                          |
+| `channel`      | `""`        | Slack channel ID; falls back to the top-level `channel`.                                        |
+| `enabled`      | `false`     | Watch this cluster.                                                                             |
+| `log_lines`    | `false`     | Show one redacted error line from a crashed container. Needs `pods/log`.                        |
+| `links`        | `[]`        | Extra links for this cluster.                                                                   |
+| `vars`         | `{}`        | Values for link templates.                                                                      |
+| `destinations` | `[]`        | Other clusters this Argo CD deploys to; see below.                                              |
+| `deploy_emoji` | `""`        | Emoji name, such as `ship`, added to the end of deploy headings to mark this cluster's deploys. |
 
 When a cluster is enabled it posts one baseline message listing apps that are
 already unhealthy, instead of one alert each. Moving it to another channel, or
 leaving dry run, posts a fresh baseline.
+
+### Destinations
+
+An Argo CD that deploys to other clusters lists them. An app is matched by its
+destination's `server`, or by its destination `name` against the
+destination's `name`; messages and the digest then name the destination, and
+its pods, events and logs are read from it. Apps on clusters that aren't
+listed get no failure reasons. A destination without `cluster` is read
+through the Argo CD's own cluster, which names it for apps deployed there.
+
+```json
+{
+  "name": "argocd-t1",
+  "cluster": "tools",
+  "region": "us-east-2",
+  "namespace": "argocd-t1",
+  "env": "tools",
+  "destinations": [
+    { "name": "tools", "server": "https://kubernetes.default.svc" },
+    {
+      "name": "prod-use1",
+      "server": "https://ABC.gr7.us-east-1.eks.amazonaws.com",
+      "cluster": "prod-use1",
+      "region": "us-east-1",
+      "role_arn": "arn:aws:iam::444455556666:role/prod-use1-argocd-slack",
+      "env": "prod"
+    }
+  ]
+}
+```
+
+| Field          | Default       | Meaning                                                               |
+| -------------- | ------------- | --------------------------------------------------------------------- |
+| `name`         | required      | Shown on messages and used in mutes; unique among clusters too.       |
+| `label`        | `""`          | Shown on messages instead of `name`, such as `payments in us-east-1`. |
+| `server`       | `""`          | API server URL as the Applications give it.                           |
+| `cluster`      | `""`          | EKS cluster name; empty reads through the Argo CD's own cluster.      |
+| `region`       | the cluster's | The destination's AWS region.                                         |
+| `role_arn`     | `""`          | Role to assume for it; empty uses the function's own role.            |
+| `env`          | the cluster's | Environment, for mutes, owner mentions on `prod`, and the digest.     |
+| `log_lines`    | the cluster's | As the cluster's `log_lines`.                                         |
+| `vars`         | the cluster's | Merged over the cluster's `vars` for link templates.                  |
+| `deploy_emoji` | the cluster's | As the cluster's `deploy_emoji`.                                      |
+
+Mutes name either an Argo CD, which covers all its destinations, or a
+destination. A destination that can't be read only loses failure reasons; it
+posts no unreachable notice.
 
 ## Installer (`setup`)
 

@@ -32,7 +32,9 @@ func (a *App) Digest(ctx context.Context) error {
 		if byChannel[ch] == nil {
 			byChannel[ch], stats[ch], envs[ch] = map[string]*item{}, &Stats{}, map[string]bool{}
 		}
-		envs[ch][cl.Env] = true
+		for _, pl := range cl.Places() {
+			envs[ch][pl.Env] = true
+		}
 		recs, meta, err := a.Store.LoadCluster(ctx, cl.Name)
 		if err != nil {
 			return err
@@ -47,6 +49,7 @@ func (a *App) Digest(ctx context.Context) error {
 			}
 		}
 		for _, rec := range recs {
+			pl := cl.ForDest(rec.Dest)
 			var since time.Time
 			reason := ""
 			switch {
@@ -75,11 +78,11 @@ func (a *App) Digest(ctx context.Context) error {
 				it = &item{row: DigestRow{App: rec.App, Reason: reason, URL: cl.AppURL(rec.App)}}
 				byChannel[ch][k] = it
 			}
-			it.clusters = append(it.clusters, cl.Name)
+			it.clusters = append(it.clusters, pl.Shown())
 			if age > it.age {
 				it.age = age
 			}
-			if m := FindMute(mutes, cl, rec.App, KindIncidents, now); m != nil {
+			if m := FindMute(mutes, pl, rec.App, KindIncidents, now); m != nil {
 				it.row.Note = "muted " + m.UntilText()
 			} else if a.Cfg.IsPreview(rec.App) && age >= a.Cfg.Grace.PreviewCleanup.Duration {
 				it.row.Note = "cleanup?"
@@ -156,7 +159,7 @@ func (a *App) Home(ctx context.Context, user string) error {
 	}
 	var clusters []HomeCluster
 	for _, cl := range a.Cfg.Clusters {
-		hc := HomeCluster{Name: cl.Name, Enabled: cl.Enabled}
+		hc := HomeCluster{Name: cl.Shown(), Enabled: cl.Enabled}
 		if cl.Enabled {
 			recs, meta, err := a.Store.LoadCluster(ctx, cl.Name)
 			if err != nil {
@@ -167,7 +170,7 @@ func (a *App) Home(ctx context.Context, user string) error {
 				switch {
 				case r.Incident != nil && r.Incident.State == IncidentOpen:
 					hc.Unhealthy++
-					if FindMute(mutes, cl, r.App, KindIncidents, now) != nil {
+					if FindMute(mutes, cl.ForDest(r.Dest), r.App, KindIncidents, now) != nil {
 						hc.Muted++
 					}
 				case r.Deploy != nil && r.Deploy.State == DeployFailed:

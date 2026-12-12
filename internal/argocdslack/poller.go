@@ -116,13 +116,50 @@ type worker struct {
 	a        *App
 	cl       Cluster
 	api      ClusterAPI
+	dests    map[string]*destConn
 	recs     map[string]*AppRecord
 	snaps    map[string]Snapshot
 	saved    map[string][]byte
 	meta     *ClusterMeta
 	mutes    []Mute
-	enricher Enricher
 	lastProg map[string]time.Time
+}
+
+// destConn is one poll's connection to a destination cluster.
+type destConn struct {
+	api ClusterAPI
+	err error
+}
+
+// place is the cluster as seen from the app's destination.
+func (w *worker) place(rec *AppRecord) Cluster { return w.cl.ForDest(rec.Dest) }
+
+// enricher reads where the app runs: the Argo CD's own cluster, or its
+// destination's. Apps on clusters the config doesn't list get no reasons.
+func (w *worker) enricher(ctx context.Context, rec *AppRecord, snap Snapshot) (Enricher, bool) {
+	pl := w.place(rec)
+	if rec.Dest == "" && !IsLocal(snap.DestServer, snap.DestName) {
+		return Enricher{}, false
+	}
+	if pl.Cluster == w.cl.Cluster && pl.Region == w.cl.Region && pl.RoleARN == w.cl.RoleARN {
+		return Enricher{R: w.api, LogLines: pl.LogLines}, w.api != nil
+	}
+	c := w.dests[rec.Dest]
+	if c == nil {
+		c = &destConn{}
+		c.api, c.err = w.a.Connect(ctx, pl)
+		if c.err != nil {
+			w.a.Log.Warn("connect destination", "cluster", w.cl.Name, "destination", rec.Dest, "error", c.err)
+		}
+		if w.dests == nil {
+			w.dests = map[string]*destConn{}
+		}
+		w.dests[rec.Dest] = c
+	}
+	if c.err != nil {
+		return Enricher{}, false
+	}
+	return Enricher{R: c.api, LogLines: pl.LogLines}, true
 }
 
 func (a *App) pollCluster(ctx context.Context, cl Cluster, mutes []Mute, deadline time.Time) error {
@@ -142,7 +179,6 @@ func (a *App) pollCluster(ctx context.Context, cl Cluster, mutes []Mute, deadlin
 	api, err := a.Connect(cctx, cl)
 	if err == nil {
 		w.api = api
-		w.enricher = Enricher{R: api, LogLines: cl.LogLines}
 		err = w.list(cctx)
 	}
 	if err != nil {
@@ -298,6 +334,7 @@ func (w *worker) handle(ctx context.Context, snap Snapshot, baseline bool) {
 		rec = &AppRecord{Cluster: w.cl.Name, App: snap.App}
 		w.recs[snap.App] = rec
 	}
+	rec.Dest = w.cl.DestFor(snap.DestServer, snap.DestName)
 	st := Advance(w.a.Cfg, rec, snap, now, baseline)
 
 	if st.NewDeploy && rec.Deploy != nil && !rec.Deploy.Quiet {
@@ -316,27 +353,31 @@ func (w *worker) handle(ctx context.Context, snap Snapshot, baseline bool) {
 	if d := rec.Deploy; d != nil && !st.NewDeploy && (d.State == DeployRecovered || d.State == DeployHealthy) && healthyish(snap.Health) {
 		w.clearUntilHealthy(ctx, snap.App)
 	}
-	if d := rec.Deploy; st.NeedProgress && d != nil && w.api != nil {
-		if now.Sub(w.lastProg[snap.App]) >= 10*time.Second {
+	if d := rec.Deploy; st.NeedProgress && d != nil && now.Sub(w.lastProg[snap.App]) >= 10*time.Second {
+		if e, ok := w.enricher(ctx, rec, snap); ok {
 			w.lastProg[snap.App] = now
-			if p := w.enricher.Progress(ctx, snap); p != "" && p != d.Progress {
+			if p := e.Progress(ctx, snap); p != "" && p != d.Progress {
 				d.Progress, d.Dirty = p, true
 			}
 		}
 	}
-	if d := rec.Deploy; st.NeedDeployReason && d != nil && w.api != nil {
-		if d.State == DeployFailed {
-			d.Reason = w.enricher.ForDeploy(ctx, snap)
-		} else {
-			d.Reason = w.enricher.ForHealth(ctx, snap)
+	if d := rec.Deploy; st.NeedDeployReason && d != nil {
+		if e, ok := w.enricher(ctx, rec, snap); ok {
+			if d.State == DeployFailed {
+				d.Reason = e.ForDeploy(ctx, snap)
+			} else {
+				d.Reason = e.ForHealth(ctx, snap)
+			}
+			d.Dirty = true
 		}
-		d.Dirty = true
 	}
-	if inc := rec.Incident; st.NeedIncidentReason && inc != nil && w.api != nil {
-		r := w.enricher.ForHealth(ctx, snap)
-		inc.ReasonAt = now
-		if inc.Reason == nil || inc.Reason.Summary != r.Summary || inc.Reason.Ready != r.Ready || inc.Reason.Excerpt != r.Excerpt {
-			inc.Reason, inc.Dirty = r, true
+	if inc := rec.Incident; st.NeedIncidentReason && inc != nil {
+		if e, ok := w.enricher(ctx, rec, snap); ok {
+			r := e.ForHealth(ctx, snap)
+			inc.ReasonAt = now
+			if inc.Reason == nil || inc.Reason.Summary != r.Summary || inc.Reason.Ready != r.Ready || inc.Reason.Excerpt != r.Excerpt {
+				inc.Reason, inc.Dirty = r, true
+			}
 		}
 	}
 
@@ -437,9 +478,13 @@ func (w *worker) reachable(ctx context.Context) {
 }
 
 func (w *worker) clearUntilHealthy(ctx context.Context, app string) {
+	pl := w.cl
+	if rec := w.recs[app]; rec != nil {
+		pl = w.place(rec)
+	}
 	keep := w.mutes[:0]
 	for _, m := range w.mutes {
-		if m.UntilHealthy && m.App == app && (m.Cluster == "" || m.Cluster == w.cl.Name) {
+		if m.UntilHealthy && m.App == app && (m.Cluster == "" || pl.Is(m.Cluster)) {
 			if err := w.a.Store.DeleteMute(ctx, m.ID); err == nil {
 				w.a.Log.Info("mute cleared on recovery", "mute", m.ID, "app", app)
 				continue

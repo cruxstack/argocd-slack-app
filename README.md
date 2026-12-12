@@ -71,8 +71,9 @@ and context blocks for the rest of the container's life.
 
 ## Configuration
 
-The Lambda reads JSON from `ARGOCD_SLACK_CONFIG`. The Terraform module builds
-it from a typed variable. A minimal config:
+The Lambda reads JSON from `ARGOCD_SLACK_CONFIG`, or from the SSM parameter
+named by `ARGOCD_SLACK_CONFIG_PARAMETER` when that is empty. The Terraform
+module builds it from a typed variable. A minimal config:
 
 ```json
 {
@@ -94,16 +95,17 @@ See [docs/configuration.md](docs/configuration.md) for every field: timing
 rules, link templates, annotation names for commit metadata, SCM URLs, owners
 and per-cluster settings. Other environment variables:
 
-| Name                   | Value                                                          |
-| ---------------------- | -------------------------------------------------------------- |
-| `SLACK_BOT_TOKEN`      | SSM parameter ARN of the bot token                             |
-| `SLACK_SIGNING_SECRET` | SSM parameter ARN of the signing secret                        |
-| `SLACK_CLIENT_ID`      | SSM parameter ARN of the OAuth client ID (installer)           |
-| `SLACK_CLIENT_SECRET`  | SSM parameter ARN of the OAuth client secret (installer)       |
-| `SLACK_TEAM`           | SSM parameter ARN of the installed workspace (installer)       |
-| `SSM_KMS_KEY_ID`       | KMS key for parameters the installer writes (default `aws/ssm`) |
-| `TABLE_NAME`           | DynamoDB table with string keys `pk` and `sk`, TTL `ttl`       |
-| `LOG_LEVEL`            | `info` (default) or `debug`                                    |
+| Name                            | Value                                                           |
+| ------------------------------- | --------------------------------------------------------------- |
+| `ARGOCD_SLACK_CONFIG_PARAMETER` | SSM parameter ARN or name of the config, past Lambda's 4 KB     |
+| `SLACK_BOT_TOKEN`               | SSM parameter ARN of the bot token                              |
+| `SLACK_SIGNING_SECRET`          | SSM parameter ARN of the signing secret                         |
+| `SLACK_CLIENT_ID`               | SSM parameter ARN of the OAuth client ID (installer)            |
+| `SLACK_CLIENT_SECRET`           | SSM parameter ARN of the OAuth client secret (installer)        |
+| `SLACK_TEAM`                    | SSM parameter ARN of the installed workspace (installer)        |
+| `SSM_KMS_KEY_ID`                | KMS key for parameters the installer writes (default `aws/ssm`) |
+| `TABLE_NAME`                    | DynamoDB table with string keys `pk` and `sk`, TTL `ttl`        |
+| `LOG_LEVEL`                     | `info` (default) or `debug`                                     |
 
 ## Slack app
 

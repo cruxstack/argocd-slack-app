@@ -12,6 +12,8 @@ import (
 type Snapshot struct {
 	App             string
 	Namespace       string // destination namespace
+	DestServer      string // destination cluster's API server, as the app gives it
+	DestName        string // or its Argo CD cluster name
 	ResourceVersion string
 	Deleting        bool
 
@@ -103,6 +105,8 @@ type rawApp struct {
 	} `json:"metadata"`
 	Spec struct {
 		Destination struct {
+			Server    string `json:"server"`
+			Name      string `json:"name"`
 			Namespace string `json:"namespace"`
 		} `json:"destination"`
 		Source *struct {
@@ -184,6 +188,8 @@ func ParseApplication(b []byte, ann Annotations) (Snapshot, error) {
 	s := Snapshot{
 		App:             a.Metadata.Name,
 		Namespace:       a.Spec.Destination.Namespace,
+		DestServer:      a.Spec.Destination.Server,
+		DestName:        a.Spec.Destination.Name,
 		ResourceVersion: a.Metadata.ResourceVersion,
 		Deleting:        a.Metadata.DeletionTimestamp != nil,
 		Health:          a.Status.Health.Status,

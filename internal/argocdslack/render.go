@@ -125,7 +125,7 @@ func moreMenu(v View, kind string) Block {
 	if u := v.Cluster.AppURL(v.App); u != "" {
 		opts = append(opts, Block{"text": plain("Open in Argo CD"), "value": value("open", v.Cluster.Name, v.App), "url": u})
 	}
-	opts = append(opts, Block{"text": plain("Mute…"), "value": value("mute", v.Cluster.Name, v.App, kind)})
+	opts = append(opts, Block{"text": plain("Mute…"), "value": value("mute", v.Cluster.Where(), v.App, kind)})
 	return Block{"type": "overflow", "action_id": "more", "options": opts}
 }
 
@@ -166,9 +166,16 @@ const (
 )
 
 // heading is a status line: a bold lead (the app, linked when it can be),
-// the version it deploys if known, and the rest in plain words.
+// the version it deploys if known, the rest in plain words, and an emoji.
 type heading struct {
-	Lead, LeadURL, Version, VersionURL, Rest string
+	Lead, LeadURL, Version, VersionURL, Rest, Emoji string
+}
+
+func (h heading) emoji() string {
+	if h.Emoji == "" {
+		return ""
+	}
+	return "  :" + h.Emoji + ":"
 }
 
 func (h heading) mrkdwn() string {
@@ -185,11 +192,11 @@ func (h heading) mrkdwn() string {
 	case h.Version != "":
 		parts = append(parts, escape(h.Version))
 	}
-	return strings.TrimSpace(strings.Join(append(parts, escape(h.Rest)), " "))
+	return strings.TrimSpace(strings.Join(append(parts, escape(h.Rest)), " ")) + h.emoji()
 }
 
 func (h heading) plain() string {
-	return strings.Join(strings.Fields(h.Lead+" "+h.Version+" "+h.Rest), " ")
+	return strings.Join(strings.Fields(h.Lead+" "+h.Version+" "+h.Rest), " ") + h.emoji()
 }
 
 // mentionElement turns <@U1> or <!subteam^S1> into a rich text element.
@@ -224,6 +231,9 @@ func (h heading) richText(mention string) Block {
 		els = append(els, Block{"type": "text", "text": " " + h.Rest})
 	} else {
 		els = append(els, Block{"type": "text", "text": h.Rest})
+	}
+	if h.Emoji != "" {
+		els = append(els, Block{"type": "text", "text": "  "}, Block{"type": "emoji", "name": h.Emoji})
 	}
 	return Block{"type": "rich_text", "elements": []Block{{"type": "rich_text_section", "elements": els}}}
 }
@@ -261,6 +271,16 @@ func statusMessage(v View, h heading, icon, mention string, children []Block, ac
 	return Payload{Text: text, Blocks: append([]Block{head}, children...), Metadata: meta}
 }
 
+// compactMessage is a status in one small line: the icon and the heading.
+func compactMessage(v View, h heading, icon string, meta *Metadata) Payload {
+	var els []Block
+	if u := v.Cfg.IconURL(icon); u != "" {
+		els = append(els, Block{"type": "image", "image_url": u, "alt_text": iconAlt[icon]})
+	}
+	els = append(els, Block{"type": "mrkdwn", "text": h.mrkdwn()})
+	return Payload{Text: h.plain(), Blocks: []Block{{"type": "context", "elements": els}}, Metadata: meta}
+}
+
 var iconAlt = map[string]string{iconOK: "healthy", iconFail: "failing", iconWarn: "needs attention", iconRun: "in progress", iconMuted: "muted"}
 
 // RenderDeploy draws one deploy message: a heading with the version, a line
@@ -268,28 +288,28 @@ var iconAlt = map[string]string{iconOK: "healthy", iconFail: "failing", iconWarn
 // Trouble adds what went wrong and why above that line.
 func RenderDeploy(v View, d *Deploy) Payload {
 	cl := v.Cluster
-	h := heading{Lead: v.App, LeadURL: cl.AppURL(v.App), Version: d.Version, VersionURL: v.Cfg.VersionURL(d.Repo, d.Version)}
+	h := heading{Lead: v.App, LeadURL: cl.AppURL(v.App), Version: d.Version, VersionURL: v.Cfg.VersionURL(d.Repo, d.Version), Emoji: cl.DeployEmoji}
 	icon := iconRun
 	switch d.State {
 	case DeploySyncing:
-		h.Rest = "is syncing to " + cl.Name
+		h.Rest = "is syncing to " + cl.Shown()
 		if d.Attempts > 1 {
 			h.Rest += fmt.Sprintf(", attempt %d", d.Attempts)
 		}
 	case DeployRolling:
-		h.Rest = "is rolling out on " + cl.Name
+		h.Rest = "is rolling out on " + cl.Shown()
 	case DeployStalled:
-		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Name, short(v.Now.Sub(d.StartedAt))), iconWarn
+		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Shown(), short(v.Now.Sub(d.StartedAt))), iconWarn
 	case DeployHealthy:
-		h.Rest, icon = "deployed to "+cl.Name, iconOK
+		h.Rest, icon = "deployed to "+cl.Shown(), iconOK
 	case DeployFailed:
-		h.Rest, icon = "failed to deploy to "+cl.Name, iconFail
+		h.Rest, icon = "failed to deploy to "+cl.Shown(), iconFail
 	case DeployUnhealthy:
-		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Name), iconFail
+		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Shown()), iconFail
 	case DeployRecovered:
-		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Name, short(d.FinishedAt.Sub(d.StartedAt))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Shown(), short(d.FinishedAt.Sub(d.StartedAt))), iconOK
 	case DeploySuperseded:
-		h.Rest, icon = "deploy to "+cl.Name+" was replaced by a newer sync", iconMuted
+		h.Rest, icon = "deploy to "+cl.Shown()+" was replaced by a newer sync", iconMuted
 		if h.Version == "" {
 			h.Lead += "'s"
 		}
@@ -297,6 +317,10 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	trouble := d.State == DeployFailed || d.State == DeployUnhealthy
 	if v.Mute != nil && trouble {
 		icon = iconMuted
+	}
+	meta := &Metadata{EventType: "argocd_deploy", EventPayload: map[string]any{"id": d.ID, "cluster": cl.Name, "app": v.App, "state": string(d.State)}}
+	if v.Cfg.IsCompact(v.App) && (icon == iconOK || icon == iconRun || d.State == DeploySuperseded) {
+		return compactMessage(v, h, icon, meta)
 	}
 	kind := KindDeploys
 	if trouble {
@@ -326,11 +350,10 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	}
 	children = append(children, deployMiddle(v, d))
 	if trouble {
-		children = append(children, actions(button("Mute…", "mute_open", value(cl.Name, v.App, KindFailed), "")))
+		children = append(children, actions(button("Mute…", "mute_open", value(cl.Where(), v.App, KindFailed), "")))
 	}
 	children = append(children, contextBlock(linkText(v, d.RunURL)))
-	return statusMessage(v, h, icon, d.Mention, children, moreMenu(v, kind),
-		&Metadata{EventType: "argocd_deploy", EventPayload: map[string]any{"id": d.ID, "cluster": cl.Name, "app": v.App, "state": string(d.State)}})
+	return statusMessage(v, h, icon, d.Mention, children, moreMenu(v, kind), meta)
 }
 
 func (r *Reason) healthWord() string {
@@ -626,9 +649,9 @@ func RenderIncident(v View, inc *Incident) Payload {
 	icon := iconFail
 	switch inc.State {
 	case IncidentResolved:
-		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Name, short(inc.Downtime(v.Now))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Shown(), short(inc.Downtime(v.Now))), iconOK
 	case IncidentClosed:
-		h.Rest, icon = "was removed from Argo CD on "+cl.Name, iconMuted
+		h.Rest, icon = "was removed from Argo CD on "+cl.Shown(), iconMuted
 	default:
 		word := "degraded"
 		switch inc.Health {
@@ -637,7 +660,7 @@ func RenderIncident(v View, inc *Incident) Payload {
 		case "Unknown":
 			word, icon = "in an unknown state", iconWarn
 		}
-		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Name)
+		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Shown())
 		if v.Mute != nil {
 			icon = iconMuted
 		}
@@ -655,7 +678,7 @@ func RenderIncident(v View, inc *Incident) Payload {
 		if inc.AckBy == "" {
 			btns = append(btns, button("I'm on it", "ack", value(cl.Name, v.App, inc.ID), "primary"))
 		}
-		btns = append(btns, button("Mute…", "mute_open", value(cl.Name, v.App, KindIncidents), ""))
+		btns = append(btns, button("Mute…", "mute_open", value(cl.Where(), v.App, KindIncidents), ""))
 		children = append(children, actions(btns...))
 		ctx = append(ctx, "Since "+slackTime(inc.FirstUnhealthyAt, "{date_short_pretty} {time}"))
 	} else {
@@ -693,7 +716,7 @@ func RenderBaseline(cfg Config, cl Cluster, total int, rows []BaselineRow, rich 
 		}
 	}
 	apps := fmt.Sprintf("%d app%s", total, plural(total))
-	h := heading{Rest: fmt.Sprintf("Now watching %s · ", cl.Name)}
+	h := heading{Rest: fmt.Sprintf("Now watching %s · ", cl.Shown())}
 	icon := iconWarn
 	switch {
 	case len(rows) == 0:
@@ -766,10 +789,10 @@ func RenderUnreachable(v View, since time.Time, cause string) Payload {
 	cl := v.Cluster
 	children := []Block{
 		section(fmt.Sprintf("Notifications for %s have been paused since %s. They resume on their own once the cluster can be read again.",
-			escape(cl.Name), slackTime(since, "{date_short_pretty} {time}"))),
+			escape(cl.Shown()), slackTime(since, "{date_short_pretty} {time}"))),
 		codeBlock(Redact(cause)),
 	}
-	return statusMessage(v, heading{Rest: "Can't read Argo CD on " + cl.Name}, iconWarn, "", children, nil,
+	return statusMessage(v, heading{Rest: "Can't read Argo CD on " + cl.Shown()}, iconWarn, "", children, nil,
 		&Metadata{EventType: "argocd_cluster", EventPayload: map[string]any{"cluster": cl.Name, "state": "unreachable"}})
 }
 
@@ -897,18 +920,20 @@ func RenderMuteModal(cfg Config, mc MuteContext) map[string]any {
 	var scopes []opt
 	cl, haveCluster := cfg.ClusterByName(mc.Cluster)
 	if mc.App != "" && haveCluster {
-		scopes = append(scopes, opt{mc.App + " on " + cl.Name, "app@" + mc.App + "@" + cl.Name})
+		scopes = append(scopes, opt{mc.App + " on " + cl.Shown(), "app@" + mc.App + "@" + cl.Where()})
 	}
 	if mc.App != "" {
 		scopes = append(scopes, opt{mc.App + " everywhere", "app@" + mc.App + "@"})
 	}
 	if haveCluster {
-		scopes = append(scopes, opt{"All of " + cl.Name, "cluster@" + cl.Name})
+		scopes = append(scopes, opt{"All of " + cl.Shown(), "cluster@" + cl.Where()})
 		scopes = append(scopes, opt{"All of " + cl.Env, "env@" + cl.Env})
 	}
 	if len(scopes) == 0 {
 		for _, c := range cfg.Clusters {
-			scopes = append(scopes, opt{"All of " + c.Name, "cluster@" + c.Name})
+			for _, pl := range c.Places() {
+				scopes = append(scopes, opt{"All of " + pl.Shown(), "cluster@" + pl.Where()})
+			}
 		}
 	}
 	options := func(os []opt) []Block {
