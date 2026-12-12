@@ -9,7 +9,7 @@
   - `cmd/preview/` - serves the setup page on localhost with an in-memory secret store and a fake Slack; never released
 - **Packages**:
   - `internal/argocdslack/` - the application
-    - `config.go` - `ARGOCD_SLACK_CONFIG`, defaults, link and SCM templates
+    - `config.go` - `ARGOCD_SLACK_CONFIG`, defaults, destinations, link and SCM templates
     - `snapshot.go` - Application JSON to `Snapshot`
     - `machine.go` - deploy and incident state machines (`Advance`); pure, no I/O
     - `reason.go`, `redact.go` - failure reasons from pods, events, HPAs and jobs; log line extraction and redaction

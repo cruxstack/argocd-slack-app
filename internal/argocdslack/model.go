@@ -8,6 +8,7 @@ type AppRecord struct {
 	App     string `json:"app"`
 
 	Namespace      string    `json:"namespace,omitempty"`
+	Dest           string    `json:"dest,omitempty"` // configured destination the app deploys to
 	Health         string    `json:"health,omitempty"`
 	Sync           string    `json:"sync,omitempty"`
 	UnhealthySince time.Time `json:"unhealthy_since,omitzero"`

@@ -125,7 +125,7 @@ func moreMenu(v View, kind string) Block {
 	if u := v.Cluster.AppURL(v.App); u != "" {
 		opts = append(opts, Block{"text": plain("Open in Argo CD"), "value": value("open", v.Cluster.Name, v.App), "url": u})
 	}
-	opts = append(opts, Block{"text": plain("Mute…"), "value": value("mute", v.Cluster.Name, v.App, kind)})
+	opts = append(opts, Block{"text": plain("Mute…"), "value": value("mute", v.Cluster.Where(), v.App, kind)})
 	return Block{"type": "overflow", "action_id": "more", "options": opts}
 }
 
@@ -272,24 +272,24 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	icon := iconRun
 	switch d.State {
 	case DeploySyncing:
-		h.Rest = "is syncing to " + cl.Name
+		h.Rest = "is syncing to " + cl.Where()
 		if d.Attempts > 1 {
 			h.Rest += fmt.Sprintf(", attempt %d", d.Attempts)
 		}
 	case DeployRolling:
-		h.Rest = "is rolling out on " + cl.Name
+		h.Rest = "is rolling out on " + cl.Where()
 	case DeployStalled:
-		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Name, short(v.Now.Sub(d.StartedAt))), iconWarn
+		h.Rest, icon = fmt.Sprintf("is still rolling out on %s after %s", cl.Where(), short(v.Now.Sub(d.StartedAt))), iconWarn
 	case DeployHealthy:
-		h.Rest, icon = "deployed to "+cl.Name, iconOK
+		h.Rest, icon = "deployed to "+cl.Where(), iconOK
 	case DeployFailed:
-		h.Rest, icon = "failed to deploy to "+cl.Name, iconFail
+		h.Rest, icon = "failed to deploy to "+cl.Where(), iconFail
 	case DeployUnhealthy:
-		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Name), iconFail
+		h.Rest, icon = fmt.Sprintf("is %s after deploying to %s", strings.ToLower(orDefault(d.Reason.healthWord(), "unhealthy")), cl.Where()), iconFail
 	case DeployRecovered:
-		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Name, short(d.FinishedAt.Sub(d.StartedAt))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s, %s after the deploy", cl.Where(), short(d.FinishedAt.Sub(d.StartedAt))), iconOK
 	case DeploySuperseded:
-		h.Rest, icon = "deploy to "+cl.Name+" was replaced by a newer sync", iconMuted
+		h.Rest, icon = "deploy to "+cl.Where()+" was replaced by a newer sync", iconMuted
 		if h.Version == "" {
 			h.Lead += "'s"
 		}
@@ -326,7 +326,7 @@ func RenderDeploy(v View, d *Deploy) Payload {
 	}
 	children = append(children, deployMiddle(v, d))
 	if trouble {
-		children = append(children, actions(button("Mute…", "mute_open", value(cl.Name, v.App, KindFailed), "")))
+		children = append(children, actions(button("Mute…", "mute_open", value(cl.Where(), v.App, KindFailed), "")))
 	}
 	children = append(children, contextBlock(linkText(v, d.RunURL)))
 	return statusMessage(v, h, icon, d.Mention, children, moreMenu(v, kind),
@@ -626,9 +626,9 @@ func RenderIncident(v View, inc *Incident) Payload {
 	icon := iconFail
 	switch inc.State {
 	case IncidentResolved:
-		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Name, short(inc.Downtime(v.Now))), iconOK
+		h.Rest, icon = fmt.Sprintf("recovered on %s after %s", cl.Where(), short(inc.Downtime(v.Now))), iconOK
 	case IncidentClosed:
-		h.Rest, icon = "was removed from Argo CD on "+cl.Name, iconMuted
+		h.Rest, icon = "was removed from Argo CD on "+cl.Where(), iconMuted
 	default:
 		word := "degraded"
 		switch inc.Health {
@@ -637,7 +637,7 @@ func RenderIncident(v View, inc *Incident) Payload {
 		case "Unknown":
 			word, icon = "in an unknown state", iconWarn
 		}
-		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Name)
+		h.Rest = fmt.Sprintf("is %s on %s", word, cl.Where())
 		if v.Mute != nil {
 			icon = iconMuted
 		}
@@ -655,7 +655,7 @@ func RenderIncident(v View, inc *Incident) Payload {
 		if inc.AckBy == "" {
 			btns = append(btns, button("I'm on it", "ack", value(cl.Name, v.App, inc.ID), "primary"))
 		}
-		btns = append(btns, button("Mute…", "mute_open", value(cl.Name, v.App, KindIncidents), ""))
+		btns = append(btns, button("Mute…", "mute_open", value(cl.Where(), v.App, KindIncidents), ""))
 		children = append(children, actions(btns...))
 		ctx = append(ctx, "Since "+slackTime(inc.FirstUnhealthyAt, "{date_short_pretty} {time}"))
 	} else {
@@ -897,18 +897,20 @@ func RenderMuteModal(cfg Config, mc MuteContext) map[string]any {
 	var scopes []opt
 	cl, haveCluster := cfg.ClusterByName(mc.Cluster)
 	if mc.App != "" && haveCluster {
-		scopes = append(scopes, opt{mc.App + " on " + cl.Name, "app@" + mc.App + "@" + cl.Name})
+		scopes = append(scopes, opt{mc.App + " on " + cl.Where(), "app@" + mc.App + "@" + cl.Where()})
 	}
 	if mc.App != "" {
 		scopes = append(scopes, opt{mc.App + " everywhere", "app@" + mc.App + "@"})
 	}
 	if haveCluster {
-		scopes = append(scopes, opt{"All of " + cl.Name, "cluster@" + cl.Name})
+		scopes = append(scopes, opt{"All of " + cl.Where(), "cluster@" + cl.Where()})
 		scopes = append(scopes, opt{"All of " + cl.Env, "env@" + cl.Env})
 	}
 	if len(scopes) == 0 {
 		for _, c := range cfg.Clusters {
-			scopes = append(scopes, opt{"All of " + c.Name, "cluster@" + c.Name})
+			for _, pl := range c.Places() {
+				scopes = append(scopes, opt{"All of " + pl.Where(), "cluster@" + pl.Where()})
+			}
 		}
 	}
 	options := func(os []opt) []Block {

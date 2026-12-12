@@ -64,7 +64,7 @@ func (m Mute) Matches(cl Cluster, app, kind string, now time.Time) bool {
 	if m.App != "" && m.App != app {
 		return false
 	}
-	if m.Cluster != "" && m.Cluster != cl.Name {
+	if m.Cluster != "" && !cl.Is(m.Cluster) {
 		return false
 	}
 	if m.Env != "" && m.Env != cl.Env {
@@ -117,7 +117,9 @@ func ParseMuteArgs(cfg Config, args []string, now time.Time) (Mute, error) {
 	scope := strings.ToLower(args[0])
 	envs := map[string]bool{}
 	for _, cl := range cfg.Clusters {
-		envs[cl.Env] = true
+		for _, pl := range cl.Places() {
+			envs[pl.Env] = true
+		}
 	}
 	switch {
 	case strings.Contains(scope, "@"):
@@ -166,7 +168,9 @@ func isCluster(cfg Config, s string) bool {
 func clusterNames(cfg Config) string {
 	var n []string
 	for _, cl := range cfg.Clusters {
-		n = append(n, "`"+cl.Name+"`")
+		for _, pl := range cl.Places() {
+			n = append(n, "`"+pl.Where()+"`")
+		}
 	}
 	return strings.Join(n, ", ")
 }

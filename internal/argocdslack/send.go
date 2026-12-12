@@ -21,14 +21,14 @@ func (w *worker) live(m *Message, open bool) bool {
 }
 
 func (w *worker) view(rec *AppRecord) View {
-	return View{Cfg: w.a.Cfg, Cluster: w.cl, App: rec.App, Namespace: orDefault(rec.Namespace, rec.App), Rich: !w.a.richOff.Load(), Now: w.a.now()}
+	return View{Cfg: w.a.Cfg, Cluster: w.place(rec), App: rec.App, Namespace: orDefault(rec.Namespace, rec.App), Rich: !w.a.richOff.Load(), Now: w.a.now()}
 }
 
-func (w *worker) mention(app string) string {
-	if w.cl.Env != "prod" {
+func (w *worker) mention(rec *AppRecord) string {
+	if w.place(rec).Env != "prod" {
 		return ""
 	}
-	id := w.a.Cfg.Owners[app]
+	id := w.a.Cfg.Owners[rec.App]
 	switch {
 	case strings.HasPrefix(id, "S"):
 		return "<!subteam^" + id + ">"
@@ -161,7 +161,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 			if d.State == DeployUnhealthy {
 				kind = KindFailed
 			}
-			if note := noteOf(FindMute(w.mutes, w.cl, rec.App, kind, now)); note != d.MuteNote {
+			if note := noteOf(FindMute(w.mutes, w.place(rec), rec.App, kind, now)); note != d.MuteNote {
 				d.MuteNote, d.Dirty = note, true
 			}
 		}
@@ -181,7 +181,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 		if d.State == DeployFailed || d.State == DeployUnhealthy {
 			kind = KindFailed
 		}
-		mute := FindMute(w.mutes, w.cl, rec.App, kind, now)
+		mute := FindMute(w.mutes, w.place(rec), rec.App, kind, now)
 		v := w.view(rec)
 		v.Mute = mute
 		render := func(rich bool) Payload { vv := v; vv.Rich = rich; return RenderDeploy(vv, d) }
@@ -192,7 +192,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 				continue
 			}
 			if kind == KindFailed && d.Mention == "" {
-				d.Mention = w.mention(rec.App)
+				d.Mention = w.mention(rec)
 			}
 			msg, err := w.post(ctx, w.a.Cfg.ChannelFor(w.cl), render)
 			if err != nil {
@@ -213,7 +213,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 			continue
 		}
 		if inc.State == IncidentOpen && inc.Msg.Posted() {
-			if note := noteOf(FindMute(w.mutes, w.cl, rec.App, KindIncidents, now)); note != inc.MuteNote {
+			if note := noteOf(FindMute(w.mutes, w.place(rec), rec.App, KindIncidents, now)); note != inc.MuteNote {
 				inc.MuteNote, inc.Dirty = note, true
 			}
 		}
@@ -231,7 +231,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 			inc.Dirty = false
 			continue
 		}
-		mute := FindMute(w.mutes, w.cl, rec.App, KindIncidents, now)
+		mute := FindMute(w.mutes, w.place(rec), rec.App, KindIncidents, now)
 		v := w.view(rec)
 		v.Mute = mute
 		render := func(rich bool) Payload { vv := v; vv.Rich = rich; return RenderIncident(vv, inc) }
@@ -246,7 +246,7 @@ func (w *worker) sync(ctx context.Context, rec *AppRecord) {
 				continue
 			}
 			if inc.Mention == "" {
-				inc.Mention = w.mention(rec.App)
+				inc.Mention = w.mention(rec)
 			}
 			msg, err := w.post(ctx, w.a.Cfg.ChannelFor(w.cl), render)
 			if err != nil {

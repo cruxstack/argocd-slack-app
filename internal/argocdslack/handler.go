@@ -485,8 +485,9 @@ func (a *App) Ack(ctx context.Context, job Job) error {
 	if !ok {
 		return nil
 	}
+	cl, _ = a.Cfg.ClusterByName(cl.Name) // records are kept under the cluster, not a destination
 	for attempt := 0; attempt < 3; attempt++ {
-		rec, err := a.Store.GetRecord(ctx, job.Cluster, job.App)
+		rec, err := a.Store.GetRecord(ctx, cl.Name, job.App)
 		if err != nil || rec == nil || rec.Incident == nil || rec.Incident.ID != job.ID {
 			if job.Channel != "" {
 				_ = a.Slack.Ephemeral(ctx, job.Channel, job.User, "That incident is no longer open.")
@@ -517,8 +518,10 @@ func (a *App) muteCreated(ctx context.Context, job Job) error {
 	if m.Wide() {
 		channels := map[string]bool{}
 		for _, cl := range a.Cfg.Clusters {
-			if cl.Enabled && (m.Cluster == "" || m.Cluster == cl.Name) && (m.Env == "" || m.Env == cl.Env) {
-				channels[a.Cfg.ChannelFor(cl)] = true
+			for _, pl := range cl.Places() {
+				if cl.Enabled && (m.Cluster == "" || pl.Is(m.Cluster)) && (m.Env == "" || m.Env == pl.Env) {
+					channels[a.Cfg.ChannelFor(cl)] = true
+				}
 			}
 		}
 		for ch := range channels {

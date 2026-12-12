@@ -82,18 +82,34 @@ type Link struct {
 
 // Cluster is one Argo CD instance the app watches.
 type Cluster struct {
-	Name      string            `json:"name"`
-	Env       string            `json:"env"`
-	Region    string            `json:"region"`
-	Cluster   string            `json:"cluster"`
-	RoleARN   string            `json:"role_arn"`
-	Namespace string            `json:"namespace"`
-	ArgoCDURL string            `json:"argocd_url"`
-	Channel   string            `json:"channel"`
-	Enabled   bool              `json:"enabled"`
-	LogLines  bool              `json:"log_lines"`
-	Links     []Link            `json:"links"`
-	Vars      map[string]string `json:"vars"`
+	Name         string            `json:"name"`
+	Env          string            `json:"env"`
+	Region       string            `json:"region"`
+	Cluster      string            `json:"cluster"`
+	RoleARN      string            `json:"role_arn"`
+	Namespace    string            `json:"namespace"`
+	ArgoCDURL    string            `json:"argocd_url"`
+	Channel      string            `json:"channel"`
+	Enabled      bool              `json:"enabled"`
+	LogLines     bool              `json:"log_lines"`
+	Links        []Link            `json:"links"`
+	Vars         map[string]string `json:"vars"`
+	Destinations []Destination     `json:"destinations"`
+
+	dest string // the destination an app runs on, set by ForDest
+}
+
+// Destination is a cluster the Argo CD deploys to besides its own. Apps sent
+// there are shown under its name, and their pods are read from it.
+type Destination struct {
+	Name     string            `json:"name"`
+	Server   string            `json:"server"`
+	Cluster  string            `json:"cluster"`
+	Region   string            `json:"region"`
+	RoleARN  string            `json:"role_arn"`
+	Env      string            `json:"env"`
+	LogLines *bool             `json:"log_lines"`
+	Vars     map[string]string `json:"vars"`
 }
 
 // Duration reads "5m" style JSON strings, plus d (days) and w (weeks).
@@ -186,18 +202,22 @@ func LoadConfig(raw string) (Config, error) {
 		problems = append(problems, fmt.Sprintf("timezone %q: %v", c.Timezone, err))
 	}
 	c.loc = loc
+	// clusters and destinations share one namespace: mutes name either
 	seen := map[string]bool{}
+	named := func(name, what string) {
+		switch {
+		case name == "":
+			problems = append(problems, what+" needs a name")
+		case seen[name]:
+			problems = append(problems, fmt.Sprintf("%q is listed twice among clusters and destinations", name))
+		case name == DemoCluster:
+			problems = append(problems, fmt.Sprintf("name %q is kept for `/argocd demo`", DemoCluster))
+		}
+		seen[name] = true
+	}
 	for i := range c.Clusters {
 		cl := &c.Clusters[i]
-		switch {
-		case cl.Name == "":
-			problems = append(problems, fmt.Sprintf("clusters[%d] needs a name", i))
-		case seen[cl.Name]:
-			problems = append(problems, fmt.Sprintf("cluster %q is listed twice", cl.Name))
-		case cl.Name == DemoCluster:
-			problems = append(problems, fmt.Sprintf("cluster name %q is kept for `/argocd demo`", DemoCluster))
-		}
-		seen[cl.Name] = true
+		named(cl.Name, fmt.Sprintf("clusters[%d]", i))
 		if cl.Cluster == "" {
 			problems = append(problems, fmt.Sprintf("cluster %q needs the EKS cluster name in `cluster`", cl.Name))
 		}
@@ -209,6 +229,16 @@ func LoadConfig(raw string) (Config, error) {
 		}
 		if cl.Region == "" {
 			cl.Region = "us-east-1"
+		}
+		for j := range cl.Destinations {
+			d := &cl.Destinations[j]
+			named(d.Name, fmt.Sprintf("cluster %q destinations[%d]", cl.Name, j))
+			if d.Region == "" {
+				d.Region = cl.Region
+			}
+			if d.Cluster == "" && d.RoleARN != "" {
+				problems = append(problems, fmt.Sprintf("destination %q has a role_arn but no cluster", d.Name))
+			}
 		}
 	}
 	if !strings.HasPrefix(c.Setup.Command, "/") || strings.ContainsAny(c.Setup.Command, " \t") {
@@ -249,14 +279,101 @@ func (c Config) Location() *time.Location {
 	return c.loc
 }
 
-// ClusterByName finds a configured cluster.
+// ClusterByName finds a configured cluster, or a destination as its cluster
+// shown under the destination's name.
 func (c Config) ClusterByName(name string) (Cluster, bool) {
 	for _, cl := range c.Clusters {
 		if cl.Name == name {
 			return cl, true
 		}
 	}
+	for _, cl := range c.Clusters {
+		for _, d := range cl.Destinations {
+			if d.Name == name {
+				return cl.ForDest(name), true
+			}
+		}
+	}
 	return Cluster{}, false
+}
+
+// Places are the cluster itself, then each destination as ForDest gives it.
+func (cl Cluster) Places() []Cluster {
+	out := []Cluster{cl}
+	for _, d := range cl.Destinations {
+		out = append(out, cl.ForDest(d.Name))
+	}
+	return out
+}
+
+// Where names the cluster an app runs on: its destination, else the cluster.
+func (cl Cluster) Where() string {
+	if cl.dest != "" {
+		return cl.dest
+	}
+	return cl.Name
+}
+
+// Is reports whether name is the cluster or the destination it stands for.
+func (cl Cluster) Is(name string) bool { return name == cl.Name || name == cl.Where() }
+
+// ForDest is the cluster as seen from one of its destinations: shown under
+// the destination's name, with its environment, region, vars and log setting,
+// and connected to its EKS cluster when it has one. Name stays the cluster's,
+// since records and Slack actions are keyed by it. Unknown names return the
+// cluster unchanged.
+func (cl Cluster) ForDest(name string) Cluster {
+	for _, d := range cl.Destinations {
+		if d.Name != name {
+			continue
+		}
+		out := cl
+		out.dest = d.Name
+		if d.Env != "" {
+			out.Env = d.Env
+		}
+		if d.Cluster != "" {
+			out.Cluster, out.Region, out.RoleARN = d.Cluster, d.Region, d.RoleARN
+		}
+		if d.LogLines != nil {
+			out.LogLines = *d.LogLines
+		}
+		if len(d.Vars) > 0 {
+			out.Vars = map[string]string{}
+			for k, v := range cl.Vars {
+				out.Vars[k] = v
+			}
+			for k, v := range d.Vars {
+				out.Vars[k] = v
+			}
+		}
+		return out
+	}
+	return cl
+}
+
+// inCluster is Argo CD's name and address for the cluster it runs in.
+const (
+	inClusterName   = "in-cluster"
+	inClusterServer = "https://kubernetes.default.svc"
+)
+
+// DestFor names the destination an Application's destination matches, by
+// server or by Argo CD cluster name, or "" when none does.
+func (cl Cluster) DestFor(server, name string) string {
+	server = strings.TrimRight(server, "/")
+	for _, d := range cl.Destinations {
+		if (server != "" && strings.TrimRight(d.Server, "/") == server) || (name != "" && d.Name == name) {
+			return d.Name
+		}
+	}
+	return ""
+}
+
+// IsLocal reports whether an Application deploys to the cluster Argo CD runs in.
+func IsLocal(server, name string) bool {
+	server = strings.TrimRight(server, "/")
+	return (server == "" && name == "") || server == inClusterServer || name == inClusterName
 }
 
 // ChannelFor is where a cluster posts; the override sends everything to one
