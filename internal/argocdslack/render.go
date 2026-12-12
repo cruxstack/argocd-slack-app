@@ -166,9 +166,16 @@ const (
 )
 
 // heading is a status line: a bold lead (the app, linked when it can be),
-// the version it deploys if known, and the rest in plain words.
+// the version it deploys if known, the rest in plain words, and an emoji.
 type heading struct {
-	Lead, LeadURL, Version, VersionURL, Rest string
+	Lead, LeadURL, Version, VersionURL, Rest, Emoji string
+}
+
+func (h heading) emoji() string {
+	if h.Emoji == "" {
+		return ""
+	}
+	return "  :" + h.Emoji + ":"
 }
 
 func (h heading) mrkdwn() string {
@@ -185,11 +192,11 @@ func (h heading) mrkdwn() string {
 	case h.Version != "":
 		parts = append(parts, escape(h.Version))
 	}
-	return strings.TrimSpace(strings.Join(append(parts, escape(h.Rest)), " "))
+	return strings.TrimSpace(strings.Join(append(parts, escape(h.Rest)), " ")) + h.emoji()
 }
 
 func (h heading) plain() string {
-	return strings.Join(strings.Fields(h.Lead+" "+h.Version+" "+h.Rest), " ")
+	return strings.Join(strings.Fields(h.Lead+" "+h.Version+" "+h.Rest), " ") + h.emoji()
 }
 
 // mentionElement turns <@U1> or <!subteam^S1> into a rich text element.
@@ -225,6 +232,9 @@ func (h heading) richText(mention string) Block {
 	} else {
 		els = append(els, Block{"type": "text", "text": h.Rest})
 	}
+	if h.Emoji != "" {
+		els = append(els, Block{"type": "text", "text": "  "}, Block{"type": "emoji", "name": h.Emoji})
+	}
 	return Block{"type": "rich_text", "elements": []Block{{"type": "rich_text_section", "elements": els}}}
 }
 
@@ -250,7 +260,7 @@ func statusMessage(v View, h heading, icon, mention string, children []Block, ac
 			"child_blocks":    children,
 		}
 		if u := v.Cfg.IconURL(icon); u != "" {
-			c["icon"] = Block{"type": "image", "image_url": u, "alt_text": orDefault(iconAlt[icon], "deploying")}
+			c["icon"] = Block{"type": "image", "image_url": u, "alt_text": iconAlt[icon]}
 		}
 		return Payload{Text: text, Blocks: []Block{c}, Metadata: meta}
 	}
@@ -265,7 +275,7 @@ func statusMessage(v View, h heading, icon, mention string, children []Block, ac
 func compactMessage(v View, h heading, icon string, meta *Metadata) Payload {
 	var els []Block
 	if u := v.Cfg.IconURL(icon); u != "" {
-		els = append(els, Block{"type": "image", "image_url": u, "alt_text": orDefault(iconAlt[icon], "deploying")})
+		els = append(els, Block{"type": "image", "image_url": u, "alt_text": iconAlt[icon]})
 	}
 	els = append(els, Block{"type": "mrkdwn", "text": h.mrkdwn()})
 	return Payload{Text: h.plain(), Blocks: []Block{{"type": "context", "elements": els}}, Metadata: meta}
@@ -278,7 +288,7 @@ var iconAlt = map[string]string{iconOK: "healthy", iconFail: "failing", iconWarn
 // Trouble adds what went wrong and why above that line.
 func RenderDeploy(v View, d *Deploy) Payload {
 	cl := v.Cluster
-	h := heading{Lead: v.App, LeadURL: cl.AppURL(v.App), Version: d.Version, VersionURL: v.Cfg.VersionURL(d.Repo, d.Version)}
+	h := heading{Lead: v.App, LeadURL: cl.AppURL(v.App), Version: d.Version, VersionURL: v.Cfg.VersionURL(d.Repo, d.Version), Emoji: cl.DeployEmoji}
 	icon := iconRun
 	switch d.State {
 	case DeploySyncing:
@@ -309,11 +319,7 @@ func RenderDeploy(v View, d *Deploy) Payload {
 		icon = iconMuted
 	}
 	meta := &Metadata{EventType: "argocd_deploy", EventPayload: map[string]any{"id": d.ID, "cluster": cl.Name, "app": v.App, "state": string(d.State)}}
-	going := icon == iconOK || icon == iconRun
-	if going && cl.DeployIcon != "" {
-		icon = cl.DeployIcon
-	}
-	if v.Cfg.IsCompact(v.App) && (going || d.State == DeploySuperseded) {
+	if v.Cfg.IsCompact(v.App) && (icon == iconOK || icon == iconRun || d.State == DeploySuperseded) {
 		return compactMessage(v, h, icon, meta)
 	}
 	kind := KindDeploys

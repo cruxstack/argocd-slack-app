@@ -147,7 +147,7 @@ limited to 4 KB in total, so a larger config belongs in the parameter.
 | `links`        | `[]`        | Extra links for this cluster.                                                                   |
 | `vars`         | `{}`        | Values for link templates.                                                                      |
 | `destinations` | `[]`        | Other clusters this Argo CD deploys to; see below.                                              |
-| `deploy_icon`  | `""`        | Image URL shown instead of the status icon while a deploy goes well, such as a rocket for prod. |
+| `deploy_emoji` | `""`        | Emoji name, such as `ship`, added to the end of deploy headings to mark this cluster's deploys. |
 
 When a cluster is enabled it posts one baseline message listing apps that are
 already unhealthy, instead of one alert each. Moving it to another channel, or
@@ -183,18 +183,18 @@ through the Argo CD's own cluster, which names it for apps deployed there.
 }
 ```
 
-| Field         | Default       | Meaning                                                               |
-| ------------- | ------------- | --------------------------------------------------------------------- |
-| `name`        | required      | Shown on messages and used in mutes; unique among clusters too.       |
-| `label`       | `""`          | Shown on messages instead of `name`, such as `payments in us-east-1`. |
-| `server`      | `""`          | API server URL as the Applications give it.                           |
-| `cluster`     | `""`          | EKS cluster name; empty reads through the Argo CD's own cluster.      |
-| `region`      | the cluster's | The destination's AWS region.                                         |
-| `role_arn`    | `""`          | Role to assume for it; empty uses the function's own role.            |
-| `env`         | the cluster's | Environment, for mutes, owner mentions on `prod`, and the digest.     |
-| `log_lines`   | the cluster's | As the cluster's `log_lines`.                                         |
-| `vars`        | the cluster's | Merged over the cluster's `vars` for link templates.                  |
-| `deploy_icon` | the cluster's | As the cluster's `deploy_icon`.                                       |
+| Field          | Default       | Meaning                                                               |
+| -------------- | ------------- | --------------------------------------------------------------------- |
+| `name`         | required      | Shown on messages and used in mutes; unique among clusters too.       |
+| `label`        | `""`          | Shown on messages instead of `name`, such as `payments in us-east-1`. |
+| `server`       | `""`          | API server URL as the Applications give it.                           |
+| `cluster`      | `""`          | EKS cluster name; empty reads through the Argo CD's own cluster.      |
+| `region`       | the cluster's | The destination's AWS region.                                         |
+| `role_arn`     | `""`          | Role to assume for it; empty uses the function's own role.            |
+| `env`          | the cluster's | Environment, for mutes, owner mentions on `prod`, and the digest.     |
+| `log_lines`    | the cluster's | As the cluster's `log_lines`.                                         |
+| `vars`         | the cluster's | Merged over the cluster's `vars` for link templates.                  |
+| `deploy_emoji` | the cluster's | As the cluster's `deploy_emoji`.                                      |
 
 Mutes name either an Argo CD, which covers all its destinations, or a
 destination. A destination that can't be read only loses failure reasons; it
