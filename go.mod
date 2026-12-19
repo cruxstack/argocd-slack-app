@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.120.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
-	github.com/aws/smithy-go v1.30.0
+	github.com/aws/smithy-go v1.30.1
 )
 
 require (
